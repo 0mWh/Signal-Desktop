@@ -236,6 +236,7 @@ export type ActiveCallStateType = {
   observedRemoteMute?: ObservedRemoteMuteType;
   reactions?: ActiveCallReactionsType;
   locallyMutedAcis?: ReadonlyArray<AciString>;
+  localAudioVolumes?: Readonly<Record<AciString, number>>;
 };
 export type WaitingCallStateType = ReadonlyDeep<{
   state: 'Waiting';
@@ -438,6 +439,11 @@ export type ObservedRemoteMuteDucksType = ReadonlyDeep<{
 export type SetParticipantAudioMutedLocallyType = ReadonlyDeep<{
   aci: AciString;
   muted: boolean;
+}>;
+
+export type SetParticipantAudioVolumeLocallyType = ReadonlyDeep<{
+  aci: AciString;
+  volume: number;
 }>;
 
 export type SetGroupCallVideoRequestType = ReadonlyDeep<{
@@ -731,6 +737,8 @@ const OBSERVED_REMOTE_MUTE = 'calling/OBSERVED_REMOTE_MUTE';
 const SET_OUTGOING_RING = 'calling/SET_OUTGOING_RING';
 const SET_PARTICIPANT_AUDIO_MUTED_LOCALLY =
   'calling/SET_PARTICIPANT_AUDIO_MUTED_LOCALLY';
+const SET_PARTICIPANT_AUDIO_VOLUME_LOCALLY =
+  'calling/SET_PARTICIPANT_AUDIO_VOLUME_LOCALLY';
 const SET_PRESENTING = 'calling/SET_PRESENTING';
 const SET_PRESENTING_SOURCES = 'calling/SET_PRESENTING_SOURCES';
 const SET_CAPTURER_BATON = 'calling/SET_CAPTURER_BATON';
@@ -1023,6 +1031,11 @@ type SetParticipantAudioMutedLocallyActionType = ReadonlyDeep<{
   payload: SetParticipantAudioMutedLocallyType;
 }>;
 
+type SetParticipantAudioVolumeLocallyActionType = ReadonlyDeep<{
+  type: 'calling/SET_PARTICIPANT_AUDIO_VOLUME_LOCALLY';
+  payload: SetParticipantAudioVolumeLocallyType;
+}>;
+
 type SetPresentingFulfilledActionType = ReadonlyDeep<{
   type: 'calling/SET_PRESENTING';
   payload?: PresentedSource;
@@ -1146,6 +1159,7 @@ export type CallingActionType =
   | SetPresentingSourcesActionType
   | SetOutgoingRingActionType
   | SetParticipantAudioMutedLocallyActionType
+  | SetParticipantAudioVolumeLocallyActionType
   | ToggleNeedsScreenRecordingPermissionsActionType
   | ToggleParticipantsActionType
   | TogglePipActionType
@@ -1365,6 +1379,32 @@ function setParticipantAudioMutedLocally(
 
     dispatch({
       type: SET_PARTICIPANT_AUDIO_MUTED_LOCALLY,
+      payload,
+    });
+  };
+}
+
+function setParticipantAudioVolumeLocally(
+  payload: SetParticipantAudioVolumeLocallyType
+): SyncStateThunk<SetParticipantAudioVolumeLocallyActionType> {
+  return (dispatch, getState) => {
+    const state = getState();
+    const activeCall = getActiveCall(state.calling);
+    if (!isGroupOrAdhocCallState(activeCall)) {
+      log.warn(
+        'setParticipantAudioVolumeLocally: Trying to change volume without active group or adhoc call'
+      );
+      return;
+    }
+
+    calling.setParticipantAudioVolumeLocally(
+      activeCall.conversationId,
+      payload.aci,
+      payload.volume
+    );
+
+    dispatch({
+      type: SET_PARTICIPANT_AUDIO_VOLUME_LOCALLY,
       payload,
     });
   };
@@ -3106,6 +3146,7 @@ export const actions = {
   setMutedBy,
   setOutgoingRing,
   setParticipantAudioMutedLocally,
+  setParticipantAudioVolumeLocally,
   setRendererCanvas,
   setSuggestLowerHand,
   startCall,
@@ -4339,6 +4380,27 @@ export function reducer(
       activeCallState: {
         ...activeCallState,
         locallyMutedAcis: muted ? [...otherMutedAcis, aci] : otherMutedAcis,
+      },
+    };
+  }
+
+  if (action.type === SET_PARTICIPANT_AUDIO_VOLUME_LOCALLY) {
+    const { aci, volume } = action.payload;
+    const { activeCallState } = state;
+
+    if (activeCallState?.state !== 'Active') {
+      log.warn('Cannot change a participant volume with no active call');
+      return state;
+    }
+
+    const otherVolumes = omit(activeCallState.localAudioVolumes ?? {}, aci);
+
+    return {
+      ...state,
+      activeCallState: {
+        ...activeCallState,
+        localAudioVolumes:
+          volume === 1 ? otherVolumes : { ...otherVolumes, [aci]: volume },
       },
     };
   }

@@ -80,6 +80,7 @@ export const SmartCallingParticipantMenu = memo(
       removeClient,
       sendRemoteMute,
       setParticipantAudioMutedLocally,
+      setParticipantAudioVolumeLocally,
     } = useCallingActions();
 
     let participantTitle: string | undefined;
@@ -127,9 +128,12 @@ export const SmartCallingParticipantMenu = memo(
       }
     }
 
-    // "Mute for me" silences a participant on this device only.
+    // "Mute for me" silences a participant and the volume slider makes them
+    // louder or quieter, on this device only.
     let onMuteForMe: (() => void) | null = null;
     let onUnmuteForMe: (() => void) | null = null;
+    let volume: number | null = null;
+    let onVolumeChange: ((newVolume: number) => void) | null = null;
     const remoteParticipant =
       activeCall &&
       'localDemuxId' in activeCall &&
@@ -150,6 +154,9 @@ export const SmartCallingParticipantMenu = memo(
         onMuteForMe = () =>
           setParticipantAudioMutedLocally({ aci, muted: true });
       }
+      volume = activeCallState?.localAudioVolumes?.[aci] ?? 1;
+      onVolumeChange = newVolume =>
+        setParticipantAudioVolumeLocally({ aci, volume: newVolume });
     }
 
     let onBlockFromCall: (() => void) | null = null;
@@ -175,11 +182,13 @@ export const SmartCallingParticipantMenu = memo(
         i18n={i18n}
         isMuteAudioDisabled={!hasAudio}
         participantTitle={participantTitle}
+        volume={volume}
         onBlockFromCall={onBlockFromCall}
         onMuteAudio={onMuteAudio}
         onUnmuteAudio={onUnmuteAudio}
         onMuteForMe={onMuteForMe}
         onUnmuteForMe={onUnmuteForMe}
+        onVolumeChange={onVolumeChange}
         onGoToChat={onGoToChat}
         onRemoveFromCall={onRemoveFromCall}
         onViewProfile={onViewProfile}

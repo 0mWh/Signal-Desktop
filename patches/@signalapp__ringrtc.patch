@@ -1,37 +1,41 @@
 diff --git a/dist/ringrtc/Service.d.ts b/dist/ringrtc/Service.d.ts
-index 04cad4ac8b23a7005b176b2a9d5b7d98402fcdc1..50c55a359b64942b801a3bd8b982a1f24e7f4aed 100644
+index 04cad4ac8b23a7005b176b2a9d5b7d98402fcdc1..9d7bdf2dea7c300d236224de8f9a23731e6d40eb 100644
 --- a/dist/ringrtc/Service.d.ts	
 +++ b/dist/ringrtc/Service.d.ts	
-@@ -613,6 +613,7 @@ export declare class GroupCall {
+@@ -613,6 +613,8 @@ export declare class GroupCall {
      setOutgoingAudioMuted(muted: boolean): void;
      setOutgoingAudioMutedRemotely(source: number): void;
      sendRemoteMuteRequest(target: number): void;
 +    setIncomingAudioMuted(demuxId: number, muted: boolean): void;
++    setIncomingAudioVolume(demuxId: number, volume: number): void;
      react(value: string): void;
      raiseHand(raise: boolean): void;
      setOutgoingVideoMuted(muted: boolean): void;
-@@ -752,6 +753,7 @@ export type CallManager = {
+@@ -752,6 +754,8 @@ export type CallManager = {
      setOutgoingAudioMuted(clientId: GroupCallClientId, muted: boolean): void;
      setOutgoingAudioMutedRemotely(clientId: GroupCallClientId, source: number): void;
      sendRemoteMuteRequest(clientId: GroupCallClientId, target: number): void;
 +    setIncomingAudioMuted(clientId: GroupCallClientId, demuxId: number, muted: boolean): void;
++    setIncomingAudioVolume(clientId: GroupCallClientId, demuxId: number, volume: number): void;
      setOutgoingVideoMuted(clientId: GroupCallClientId, muted: boolean): void;
      setPresenting(clientId: GroupCallClientId, presenting: boolean): void;
      setOutgoingGroupCallVideoIsScreenShare(clientId: GroupCallClientId, isScreenShare: boolean): void;
 diff --git a/dist/ringrtc/Service.js b/dist/ringrtc/Service.js
-index 4dcc8c7c6fe5536a845559171d886c9f1e5fb0e8..98222bdee493e2fe07aa30fdefe9128b392d6d46 100644
+index 4dcc8c7c6fe5536a845559171d886c9f1e5fb0e8..2c2a1723ea45fdcc2af69a290cb2ccebb2e34926 100644
 --- a/dist/ringrtc/Service.js	
 +++ b/dist/ringrtc/Service.js	
-@@ -129,6 +129,8 @@ NativeCallManager.prototype.setOutgoingAudioMutedRemotely =
+@@ -129,6 +129,10 @@ NativeCallManager.prototype.setOutgoingAudioMutedRemotely =
      Native_1.default.cm_setOutgoingAudioMutedRemotely;
  NativeCallManager.prototype.sendRemoteMuteRequest =
      Native_1.default.cm_sendRemoteMuteRequest;
 +NativeCallManager.prototype.setIncomingAudioMuted =
 +    Native_1.default.cm_setIncomingAudioMuted;
++NativeCallManager.prototype.setIncomingAudioVolume =
++    Native_1.default.cm_setIncomingAudioVolume;
  NativeCallManager.prototype.setOutgoingVideoMuted =
      Native_1.default.cm_setOutgoingVideoMuted;
  NativeCallManager.prototype.setOutgoingGroupCallVideoIsScreenShare =
-@@ -1745,6 +1747,11 @@ class GroupCall {
+@@ -1745,6 +1749,16 @@ class GroupCall {
          this._callManager.sendRemoteMuteRequest(this._clientId, target);
      }
      // Called by UI
@@ -40,27 +44,33 @@ index 4dcc8c7c6fe5536a845559171d886c9f1e5fb0e8..98222bdee493e2fe07aa30fdefe9128b
 +        this._callManager.setIncomingAudioMuted(this._clientId, demuxId, muted);
 +    }
 +    // Called by UI
++    setIncomingAudioVolume(demuxId, volume) {
++        this.logInfo(`setIncomingAudioVolume: ${demuxId} ${volume}`);
++        this._callManager.setIncomingAudioVolume(this._clientId, demuxId, volume);
++    }
++    // Called by UI
      react(value) {
          this._callManager.groupReact(this._clientId, value);
      }
 diff --git a/package.json b/package.json
-index e2491eb17b841da871e3fba922ff053e32042218..b6dba75d20f7497ccfbb8b8326f553b39a2a6cf3 100644
+index e2491eb17b841da871e3fba922ff053e32042218..49e2e1776431c3dc24db6fe54dad659f8fd97376 100644
 --- a/package.json	
 +++ b/package.json	
-@@ -15,7 +15,9 @@
+@@ -15,7 +15,10 @@
      "dist/ringrtc/*.js",
      "dist/ringrtc/*.d.ts",
      "dist/acknowledgments.md",
 -    "scripts/fetch-prebuild.js"
 +    "scripts/fetch-prebuild.js",
 +    "scripts/build-from-source.js",
-+    "scripts/incoming-audio.diff"
++    "scripts/incoming-audio.diff",
++    "scripts/incoming-audio-volume.diff"
    ],
    "bin": {
      "virtual_audio": "dist/bin/virtual_audio.sh"
 diff --git a/scripts/build-from-source.js b/scripts/build-from-source.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..aef5153ee37f21ce529b817c1f83c7ac4c73ad7b
+index 0000000000000000000000000000000000000000..87195eba519d202715f6ae228684bdc530043742
 --- /dev/null
 +++ b/scripts/build-from-source.js	
 @@ -0,0 +1,77 @@
@@ -81,7 +91,7 @@ index 0000000000000000000000000000000000000000..aef5153ee37f21ce529b817c1f83c7ac
 +const path = require('node:path');
 +
 +// Changes to RingRTC's source, applied in this order.
-+const DIFFS = ['incoming-audio.diff'];
++const DIFFS = ['incoming-audio.diff', 'incoming-audio-volume.diff'];
 +
 +function run(command, args, options) {
 +  console.log(`> ${command} ${args.join(' ')}`);
@@ -157,6 +167,735 @@ index d547eecc4a57ba88e8055bbcf19ade1b276bc564..fdd7dd2abc4f81ad817e8c44dee54fa2
  }
  
  async function downloadIfNeeded() {
+diff --git a/scripts/incoming-audio-volume.diff b/scripts/incoming-audio-volume.diff
+new file mode 100644
+index 0000000000000000000000000000000000000000..2b2832aafdb40e3b2ff22834b33b338c3579f9bc
+--- /dev/null
++++ b/scripts/incoming-audio-volume.diff	
+@@ -0,0 +1,723 @@
++diff --git a/src/rust/src/core/call_manager.rs b/src/rust/src/core/call_manager.rs
++index 1d45787..fc354b0 100644
++--- a/src/rust/src/core/call_manager.rs
+++++ b/src/rust/src/core/call_manager.rs
++@@ -3532,6 +3532,7 @@ where
++     forward_group_call_api!(set_outgoing_audio_muted_remotely(source: DemuxId));
++     forward_group_call_api!(send_remote_mute_request(target: DemuxId));
++     forward_group_call_api!(set_incoming_audio_muted(demux_id: DemuxId, muted: bool));
+++    forward_group_call_api!(set_incoming_audio_volume(demux_id: DemuxId, volume: f32));
++     forward_group_call_api!(set_outgoing_video_muted(muted: bool));
++     forward_group_call_api!(set_presenting(presenting: bool));
++     forward_group_call_api!(set_sharing_screen(sharing_screen: bool));
++diff --git a/src/rust/src/core/group_call.rs b/src/rust/src/core/group_call.rs
++index 59f93d6..76261be 100644
++--- a/src/rust/src/core/group_call.rs
+++++ b/src/rust/src/core/group_call.rs
++@@ -2252,6 +2252,16 @@ impl Client {
++         self.incoming_audio.set_muted(demux_id, muted);
++     }
++ 
+++    /// Makes a remote device's incoming audio louder or quieter on this device
+++    /// only (see IncomingAudioControls). 1.0 is the original volume.
+++    pub fn set_incoming_audio_volume(&self, demux_id: DemuxId, volume: f32) {
+++        debug!(
+++            "group_call::Client(outer)::set_incoming_audio_volume(client_id: {}, demux_id: {}, volume: {})",
+++            self.client_id, demux_id, volume
+++        );
+++        self.incoming_audio.set_volume(demux_id, volume);
+++    }
+++
++     pub fn send_remote_mute_request(&self, target: DemuxId) {
++         debug!(
++             "group_call::Client(outer)::send_remote_mute_request(client_id: {}, target: {})",
++@@ -5509,7 +5519,10 @@ impl PeerConnectionObserverTrait for PeerConnectionObserverImpl {
++     ) -> Result<usize> {
++         if let Some(client) = &self.client {
++             let remote_demux_id = track_id;
++-            client.decrypt_media(remote_demux_id, ciphertext, plaintext_buffer)
+++            let len = client.decrypt_media(remote_demux_id, ciphertext, plaintext_buffer)?;
+++            Ok(client
+++                .incoming_audio
+++                .decrypted(remote_demux_id, plaintext_buffer, len))
++         } else {
++             warn!("Call isn't setup yet!  Can't decrypt");
++             Err(RingRtcError::FailedToDecrypt.into())
++diff --git a/src/rust/src/core/incoming_audio.rs b/src/rust/src/core/incoming_audio.rs
++index 8cf0c41..e482749 100644
++--- a/src/rust/src/core/incoming_audio.rs
+++++ b/src/rust/src/core/incoming_audio.rs
++@@ -3,8 +3,9 @@
++ // SPDX-License-Identifier: AGPL-3.0-only
++ //
++ 
++-//! Mutes the incoming audio of one remote device in a group call on this device only.
++-//! Nothing is sent to the SFU or to the remote device.
+++//! Mutes the incoming audio of one remote device in a group call, or makes it louder or
+++//! quieter (see incoming_audio_volume), on this device only. Nothing is sent to the SFU or
+++//! to the remote device.
++ //!
++ //! WebRTC decodes and mixes incoming audio itself. The only place RingRTC sees one
++ //! device's audio on its own is the encrypted Opus frame it decrypts for WebRTC, through
++@@ -20,7 +21,7 @@ use std::{
++ };
++ 
++ use crate::{
++-    core::call_mutex::CallMutex,
+++    core::{call_mutex::CallMutex, incoming_audio_volume::IncomingAudioVolumes},
++     lite::sfu::DemuxId,
++     webrtc::peer_connection::{AudioLevel, ReceivedAudioLevel},
++ };
++@@ -31,7 +32,7 @@ use crate::{
++ // (20 or 60 ms).
++ //
++ // Frames of this many plaintext bytes or fewer are DTX (silence) frames.
++-const OPUS_DTX_MAX_FRAME_SIZE: usize = 2;
+++pub(super) const OPUS_DTX_MAX_FRAME_SIZE: usize = 2;
++ 
++ // Sound frames from a muted device closer together than this count as one run of sound.
++ // Isolated comfort-noise updates are much further apart.
++@@ -45,16 +46,18 @@ const MUTED_SOUND_LINGER: Duration = Duration::from_millis(250);
++ // any other speaking level (in Desktop's grading, this is the second-highest step).
++ const MUTED_SOUND_LEVEL: AudioLevel = 8000;
++ 
++-/// The remote devices whose incoming audio is muted on this device. WebRTC checks it for
++-/// every incoming frame, from its own threads.
+++/// The remote devices whose incoming audio is muted, or louder or quieter, on this device.
+++/// WebRTC checks it for every incoming frame, from its own threads.
++ pub struct IncomingAudioControls {
++     mutes: CallMutex<HashMap<DemuxId, MutedAudio>>,
+++    volumes: IncomingAudioVolumes,
++ }
++ 
++ impl Default for IncomingAudioControls {
++     fn default() -> Self {
++         Self {
++             mutes: CallMutex::new(HashMap::new(), "Incoming audio muted on this device"),
+++            volumes: IncomingAudioVolumes::default(),
++         }
++     }
++ }
++@@ -69,6 +72,11 @@ impl IncomingAudioControls {
++         }
++     }
++ 
+++    /// 1.0 is the original volume; the most is incoming_audio_volume::MAX_VOLUME.
+++    pub fn set_volume(&self, demux_id: DemuxId, volume: f32) {
+++        self.volumes.set_volume(demux_id, volume);
+++    }
+++
++     /// Called for every incoming frame before it is decrypted, with the plaintext size it
++     /// needs. Returns the size of the plaintext buffer to give it.
++     pub fn plaintext_buffer_size(
++@@ -77,12 +85,22 @@ impl IncomingAudioControls {
++         is_audio: bool,
++         plaintext_size: usize,
++     ) -> usize {
+++        // Every frame goes through here, so the volumes never change a frame they weren't
+++        // asked about.
+++        let buffer_size = self
+++            .volumes
+++            .plaintext_buffer_size(demux_id, is_audio, plaintext_size);
++         if is_audio && let Some(muted) = self.mutes.lock_or_ignore_poison().get_mut(&demux_id) {
++             muted.note_frame(plaintext_size, Instant::now());
++             // Fails the decrypt, which WebRTC plays as silence.
++             return 0;
++         }
++-        plaintext_size
+++        buffer_size
+++    }
+++
+++    /// Called after a frame is decrypted into `frame[..len]`. Returns its new length.
+++    pub fn decrypted(&self, demux_id: DemuxId, frame: &mut [u8], len: usize) -> usize {
+++        self.volumes.decrypted(demux_id, frame, len)
++     }
++ 
++     /// Replaces the levels WebRTC measured for muted devices (always silence, because
++@@ -183,6 +201,17 @@ mod tests {
++         assert_eq!(receive(&controls, 1, true, &frame).1, Some(frame.to_vec()));
++     }
++ 
+++    #[test]
+++    fn muting_wins_over_volume() {
+++        let controls = IncomingAudioControls::default();
+++        controls.set_volume(1, 0.5);
+++        controls.set_muted(1, true);
+++        assert_eq!(
+++            receive(&controls, 1, true, &[7u8; SOUND_FRAME_SIZE]),
+++            (0, None)
+++        );
+++    }
+++
++     #[test]
++     fn muted_audio_needs_a_run_of_sound_frames() {
++         let start = Instant::now();
++diff --git a/src/rust/src/core/incoming_audio_volume.rs b/src/rust/src/core/incoming_audio_volume.rs
++new file mode 100644
++index 0000000..f53bc4a
++--- /dev/null
+++++ b/src/rust/src/core/incoming_audio_volume.rs
++@@ -0,0 +1,516 @@
+++//
+++// Copyright 2026 Signal Messenger, LLC
+++// SPDX-License-Identifier: AGPL-3.0-only
+++//
+++
+++//! Makes the incoming audio of one remote device in a group call louder or quieter, on this
+++//! device only (see IncomingAudioControls).
+++//!
+++//! WebRTC decodes and mixes incoming audio itself, so the only place RingRTC sees one
+++//! device's audio on its own is the Opus frame it decrypts. To change the volume, each
+++//! decrypted frame is decoded, scaled and encoded again before WebRTC gets it, with the Opus
+++//! library that is part of WebRTC.
+++
+++use std::{cell::Cell, collections::HashMap};
+++
+++use crate::{
+++    core::{call_mutex::CallMutex, incoming_audio::OPUS_DTX_MAX_FRAME_SIZE},
+++    lite::sfu::DemuxId,
+++};
+++
+++/// The loudest volume allowed, as a multiple of the original.
+++pub const MAX_VOLUME: f32 = 2.0;
+++
+++// The plaintext buffer to ask for when a frame will be encoded again: room for the largest
+++// Opus packet (120 ms, six 20 ms frames of up to 1275 bytes, plus the header).
+++const MAX_FRAME_SIZE: usize = 6 * 1275 + 7;
+++
+++thread_local! {
+++    // WebRTC asks for a frame's plaintext buffer size and then decrypts it, one right
+++    // after the other on the same thread, but only says whether the frame is audio when
+++    // asking for the size. This carries that over to the decrypt, for audio frames whose
+++    // volume is changed.
+++    static FRAME_TO_CHANGE_VOLUME: Cell<Option<DemuxId>> = const { Cell::new(None) };
+++}
+++
+++/// The remote devices whose incoming audio is louder or quieter on this device.
+++pub struct IncomingAudioVolumes {
+++    devices: CallMutex<HashMap<DemuxId, AudioVolume>>,
+++}
+++
+++impl Default for IncomingAudioVolumes {
+++    fn default() -> Self {
+++        Self {
+++            devices: CallMutex::new(HashMap::new(), "Incoming audio volumes on this device"),
+++        }
+++    }
+++}
+++
+++impl IncomingAudioVolumes {
+++    /// 1.0 is the original volume; the most is MAX_VOLUME.
+++    pub fn set_volume(&self, demux_id: DemuxId, volume: f32) {
+++        let volume = if volume.is_finite() {
+++            volume.clamp(0.0, MAX_VOLUME)
+++        } else {
+++            1.0
+++        };
+++        let mut devices = self.devices.lock_or_ignore_poison();
+++        match devices.get_mut(&demux_id) {
+++            Some(existing) => existing.target = volume,
+++            None if volume != 1.0 => {
+++                devices.insert(demux_id, AudioVolume::new(volume));
+++            }
+++            None => {}
+++        }
+++    }
+++
+++    /// Called for every incoming frame before it is decrypted, with the plaintext size it
+++    /// needs. Returns the size of the plaintext buffer to give it.
+++    pub fn plaintext_buffer_size(
+++        &self,
+++        demux_id: DemuxId,
+++        is_audio: bool,
+++        plaintext_size: usize,
+++    ) -> usize {
+++        FRAME_TO_CHANGE_VOLUME.set(None);
+++        if is_audio && self.devices.lock_or_ignore_poison().contains_key(&demux_id) {
+++            FRAME_TO_CHANGE_VOLUME.set(Some(demux_id));
+++            // Leave room for the frame encoded again at the new volume.
+++            return plaintext_size.max(MAX_FRAME_SIZE);
+++        }
+++        plaintext_size
+++    }
+++
+++    /// Called after a frame is decrypted into `frame[..len]`. Returns its new length.
+++    pub fn decrypted(&self, demux_id: DemuxId, frame: &mut [u8], len: usize) -> usize {
+++        if FRAME_TO_CHANGE_VOLUME.take() != Some(demux_id) {
+++            return len;
+++        }
+++        let mut devices = self.devices.lock_or_ignore_poison();
+++        let Some(volume) = devices.get_mut(&demux_id) else {
+++            return len;
+++        };
+++        let len = volume.process(frame, len);
+++        if volume.is_unchanged() {
+++            devices.remove(&demux_id);
+++        }
+++        len
+++    }
+++}
+++
+++#[derive(Default)]
+++struct AudioVolume {
+++    // The volume asked for, and the volume the last frame ended at. A change is spread
+++    // over the next frame, so it doesn't click.
+++    target: f32,
+++    applied: f32,
+++    transcoder: Option<opus::Transcoder>,
+++    transcoder_failed: bool,
+++}
+++
+++impl AudioVolume {
+++    fn new(volume: f32) -> Self {
+++        Self {
+++            target: volume,
+++            applied: volume,
+++            ..Default::default()
+++        }
+++    }
+++
+++    /// True once the volume is back to normal, so frames can be left alone again.
+++    fn is_unchanged(&self) -> bool {
+++        self.target == 1.0 && self.applied == 1.0
+++    }
+++
+++    /// Rewrites the Opus frame in `buffer[..len]` at the new volume and returns its new
+++    /// length. If the frame can't be decoded or encoded again, it is left as it was, and
+++    /// so plays at the original volume.
+++    fn process(&mut self, buffer: &mut [u8], len: usize) -> usize {
+++        if len <= OPUS_DTX_MAX_FRAME_SIZE {
+++            return len;
+++        }
+++        if self.transcoder.is_none() && !self.transcoder_failed {
+++            self.transcoder = opus::Transcoder::new();
+++            if self.transcoder.is_none() {
+++                warn!("IncomingAudioVolumes: can't create an Opus decoder and encoder");
+++                self.transcoder_failed = true;
+++            }
+++        }
+++        let (from, to) = (self.applied, self.target);
+++        let new_len = self.transcoder.as_mut().and_then(|transcoder| {
+++            transcoder.transcode(buffer, len, |samples| apply_volume(samples, from, to))
+++        });
+++        self.applied = if new_len.is_some() { to } else { 1.0 };
+++        new_len.unwrap_or(len)
+++    }
+++}
+++
+++/// Scales the samples, moving evenly from one volume to the other across them.
+++fn apply_volume(samples: &mut [i16], from: f32, to: f32) {
+++    let step = (to - from) / samples.len().max(1) as f32;
+++    for (i, sample) in samples.iter_mut().enumerate() {
+++        let volume = from + step * (i + 1) as f32;
+++        *sample = (f32::from(*sample) * volume)
+++            .round()
+++            .clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
+++    }
+++}
+++
+++#[cfg(feature = "native")]
+++mod opus {
+++    use std::os::raw::{c_int, c_uchar};
+++
+++    const SAMPLE_RATE: i32 = 48_000;
+++    // Group calls send mono.
+++    const CHANNELS: c_int = 1;
+++    // 120 ms, the longest Opus packet.
+++    const MAX_SAMPLES: usize = 5760;
+++
+++    const OPUS_OK: c_int = 0;
+++    const OPUS_APPLICATION_VOIP: c_int = 2048;
+++    const OPUS_SET_BITRATE_REQUEST: c_int = 4002;
+++    const OPUS_SET_COMPLEXITY_REQUEST: c_int = 4010;
+++    // The frames are only decoded again on this device, so the bitrate can be well above
+++    // what was sent, to keep the quality.
+++    const BITRATE: c_int = 64_000;
+++    const COMPLEXITY: c_int = 5;
+++
+++    #[repr(C)]
+++    struct OpusDecoder {
+++        _private: [u8; 0],
+++    }
+++
+++    #[repr(C)]
+++    struct OpusEncoder {
+++        _private: [u8; 0],
+++    }
+++
+++    // From the Opus library linked into WebRTC (opus.h).
+++    unsafe extern "C" {
+++        fn opus_decoder_create(fs: i32, channels: c_int, error: *mut c_int) -> *mut OpusDecoder;
+++        fn opus_decode(
+++            st: *mut OpusDecoder,
+++            data: *const c_uchar,
+++            len: i32,
+++            pcm: *mut i16,
+++            frame_size: c_int,
+++            decode_fec: c_int,
+++        ) -> c_int;
+++        fn opus_decoder_destroy(st: *mut OpusDecoder);
+++        fn opus_encoder_create(
+++            fs: i32,
+++            channels: c_int,
+++            application: c_int,
+++            error: *mut c_int,
+++        ) -> *mut OpusEncoder;
+++        fn opus_encode(
+++            st: *mut OpusEncoder,
+++            pcm: *const i16,
+++            frame_size: c_int,
+++            data: *mut c_uchar,
+++            max_data_bytes: i32,
+++        ) -> i32;
+++        fn opus_encoder_ctl(st: *mut OpusEncoder, request: c_int, ...) -> c_int;
+++        fn opus_encoder_destroy(st: *mut OpusEncoder);
+++    }
+++
+++    pub struct Transcoder {
+++        decoder: *mut OpusDecoder,
+++        encoder: *mut OpusEncoder,
+++        samples: Vec<i16>,
+++        encoded: Vec<u8>,
+++    }
+++
+++    // The decoder and encoder are plain memory that is only used through &mut self.
+++    unsafe impl Send for Transcoder {}
+++
+++    impl Transcoder {
+++        pub fn new() -> Option<Self> {
+++            let mut error: c_int = 0;
+++            let decoder = unsafe { opus_decoder_create(SAMPLE_RATE, CHANNELS, &mut error) };
+++            if decoder.is_null() || error != OPUS_OK {
+++                return None;
+++            }
+++            let encoder = unsafe {
+++                opus_encoder_create(SAMPLE_RATE, CHANNELS, OPUS_APPLICATION_VOIP, &mut error)
+++            };
+++            // From here on, Drop frees whatever was created.
+++            let transcoder = Self {
+++                decoder,
+++                encoder,
+++                samples: vec![0; MAX_SAMPLES],
+++                encoded: vec![0; super::MAX_FRAME_SIZE],
+++            };
+++            if encoder.is_null() || error != OPUS_OK {
+++                return None;
+++            }
+++            unsafe {
+++                opus_encoder_ctl(encoder, OPUS_SET_BITRATE_REQUEST, BITRATE);
+++                opus_encoder_ctl(encoder, OPUS_SET_COMPLEXITY_REQUEST, COMPLEXITY);
+++            }
+++            Some(transcoder)
+++        }
+++
+++        /// Decodes the frame in `buffer[..len]`, changes its samples and encodes it back
+++        /// into `buffer`. Returns the new length, or None if the frame was left alone.
+++        pub fn transcode(
+++            &mut self,
+++            buffer: &mut [u8],
+++            len: usize,
+++            change: impl FnOnce(&mut [i16]),
+++        ) -> Option<usize> {
+++            let decoded = unsafe {
+++                opus_decode(
+++                    self.decoder,
+++                    buffer.as_ptr(),
+++                    i32::try_from(len).ok()?,
+++                    self.samples.as_mut_ptr(),
+++                    MAX_SAMPLES as c_int,
+++                    0,
+++                )
+++            };
+++            let decoded = usize::try_from(decoded).ok().filter(|&n| n > 0)?;
+++
+++            change(&mut self.samples[..decoded]);
+++
+++            let encoded = unsafe {
+++                opus_encode(
+++                    self.encoder,
+++                    self.samples.as_ptr(),
+++                    decoded as c_int,
+++                    self.encoded.as_mut_ptr(),
+++                    self.encoded.len() as i32,
+++                )
+++            };
+++            let encoded = usize::try_from(encoded).ok().filter(|&n| n > 0)?;
+++            buffer
+++                .get_mut(..encoded)?
+++                .copy_from_slice(&self.encoded[..encoded]);
+++            Some(encoded)
+++        }
+++    }
+++
+++    impl Drop for Transcoder {
+++        fn drop(&mut self) {
+++            unsafe {
+++                if !self.decoder.is_null() {
+++                    opus_decoder_destroy(self.decoder);
+++                }
+++                if !self.encoder.is_null() {
+++                    opus_encoder_destroy(self.encoder);
+++                }
+++            }
+++        }
+++    }
+++
+++    #[cfg(test)]
+++    mod tests {
+++        use super::*;
+++
+++        fn rms(samples: &[i16]) -> f64 {
+++            let sum: f64 = samples.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
+++            (sum / samples.len() as f64).sqrt()
+++        }
+++
+++        fn decode(transcoder: &mut Transcoder, packet: &[u8]) -> Vec<i16> {
+++            let decoded = unsafe {
+++                opus_decode(
+++                    transcoder.decoder,
+++                    packet.as_ptr(),
+++                    packet.len() as i32,
+++                    transcoder.samples.as_mut_ptr(),
+++                    MAX_SAMPLES as c_int,
+++                    0,
+++                )
+++            };
+++            transcoder.samples[..usize::try_from(decoded).unwrap()].to_vec()
+++        }
+++
+++        #[test]
+++        fn transcode_changes_the_volume() {
+++            // A sender, the filter, and two receivers: one gets the original frames, the
+++            // other the frames at half volume.
+++            let sender = Transcoder::new().unwrap();
+++            let mut filter = Transcoder::new().unwrap();
+++            let mut original_receiver = Transcoder::new().unwrap();
+++            let mut filtered_receiver = Transcoder::new().unwrap();
+++
+++            let (mut original, mut filtered) = (Vec::new(), Vec::new());
+++            for frame in 0..25 {
+++                // 20 ms of a 440 Hz tone.
+++                let tone: Vec<i16> = (0..960)
+++                    .map(|i| {
+++                        let t = (frame * 960 + i) as f32 / SAMPLE_RATE as f32;
+++                        ((2.0 * std::f32::consts::PI * 440.0 * t).sin() * 8000.0) as i16
+++                    })
+++                    .collect();
+++                let mut packet = vec![0u8; super::super::MAX_FRAME_SIZE];
+++                let len = unsafe {
+++                    opus_encode(
+++                        sender.encoder,
+++                        tone.as_ptr(),
+++                        960,
+++                        packet.as_mut_ptr(),
+++                        packet.len() as i32,
+++                    )
+++                };
+++                let len = usize::try_from(len).unwrap();
+++
+++                let decoded = decode(&mut original_receiver, &packet[..len]);
+++                let new_len = filter
+++                    .transcode(&mut packet, len, |samples| {
+++                        super::super::apply_volume(samples, 0.5, 0.5)
+++                    })
+++                    .unwrap();
+++                let decoded_filtered = decode(&mut filtered_receiver, &packet[..new_len]);
+++
+++                // Skip the first frames while the codecs settle.
+++                if frame >= 10 {
+++                    original.extend(decoded);
+++                    filtered.extend(decoded_filtered);
+++                }
+++            }
+++
+++            let ratio = rms(&filtered) / rms(&original);
+++            assert!((0.45..0.55).contains(&ratio), "volume ratio {ratio}");
+++        }
+++    }
+++}
+++
+++// Without WebRTC (the simulated builds used by tests) there is no Opus, so frames are left
+++// alone.
+++#[cfg(not(feature = "native"))]
+++mod opus {
+++    pub struct Transcoder;
+++
+++    impl Transcoder {
+++        pub fn new() -> Option<Self> {
+++            None
+++        }
+++
+++        pub fn transcode(
+++            &mut self,
+++            _buffer: &mut [u8],
+++            _len: usize,
+++            _change: impl FnOnce(&mut [i16]),
+++        ) -> Option<usize> {
+++            None
+++        }
+++    }
+++}
+++
+++#[cfg(test)]
+++mod tests {
+++    use super::*;
+++
+++    // An Opus frame with sound in a group call: 32 kbps for 20 ms.
+++    const SOUND_FRAME_SIZE: usize = 80;
+++
+++    // Runs a frame through the same two calls WebRTC's frame decryptor makes (through
+++    // the PeerConnectionObserver): ask for the plaintext buffer size, then decrypt.
+++    // Returns the buffer size, and the frame as WebRTC gets it.
+++    fn receive(
+++        volumes: &IncomingAudioVolumes,
+++        demux_id: DemuxId,
+++        is_audio: bool,
+++        frame: &[u8],
+++    ) -> (usize, Vec<u8>) {
+++        let size = volumes.plaintext_buffer_size(demux_id, is_audio, frame.len());
+++        let mut buffer = vec![0; size];
+++        buffer[..frame.len()].copy_from_slice(frame);
+++        let len = volumes.decrypted(demux_id, &mut buffer, frame.len());
+++        buffer.truncate(len);
+++        (size, buffer)
+++    }
+++
+++    #[test]
+++    fn volume_makes_room_for_audio_only() {
+++        let volumes = IncomingAudioVolumes::default();
+++        let frame = [7u8; SOUND_FRAME_SIZE];
+++
+++        volumes.set_volume(1, 0.5);
+++        // These test builds have no Opus, so the frame itself comes through unchanged.
+++        assert_eq!(
+++            receive(&volumes, 1, true, &frame),
+++            (MAX_FRAME_SIZE, frame.to_vec())
+++        );
+++        assert_eq!(
+++            receive(&volumes, 1, false, &frame),
+++            (SOUND_FRAME_SIZE, frame.to_vec())
+++        );
+++        assert_eq!(
+++            receive(&volumes, 2, true, &frame),
+++            (SOUND_FRAME_SIZE, frame.to_vec())
+++        );
+++
+++        // A frame is only changed right after its own size was asked for.
+++        let mut buffer = frame.to_vec();
+++        assert_eq!(volumes.decrypted(1, &mut buffer, 3), 3);
+++    }
+++
+++    #[test]
+++    fn volume_back_to_normal_stops_changing_frames() {
+++        let volumes = IncomingAudioVolumes::default();
+++        let frame = [7u8; SOUND_FRAME_SIZE];
+++
+++        // Out of range or invalid volumes are kept in range.
+++        volumes.set_volume(1, 5.0);
+++        assert_eq!(
+++            volumes.devices.lock_or_ignore_poison()[&1].target,
+++            MAX_VOLUME
+++        );
+++        volumes.set_volume(1, f32::NAN);
+++        assert_eq!(volumes.devices.lock_or_ignore_poison()[&1].target, 1.0);
+++
+++        // The next frame finishes the change, then frames are left alone.
+++        volumes.set_volume(1, 0.5);
+++        volumes.set_volume(1, 1.0);
+++        assert_eq!(receive(&volumes, 1, true, &frame).0, MAX_FRAME_SIZE);
+++        assert!(volumes.devices.lock_or_ignore_poison().is_empty());
+++        assert_eq!(receive(&volumes, 1, true, &frame).0, SOUND_FRAME_SIZE);
+++
+++        // Setting 1.0 when nothing was changed adds nothing.
+++        volumes.set_volume(1, 1.0);
+++        assert!(volumes.devices.lock_or_ignore_poison().is_empty());
+++    }
+++
+++    #[test]
+++    fn apply_volume_scales_and_ramps() {
+++        let mut samples = [1000i16; 4];
+++        apply_volume(&mut samples, 1.0, 1.0);
+++        assert_eq!(samples, [1000; 4]);
+++
+++        apply_volume(&mut samples, 0.5, 0.5);
+++        assert_eq!(samples, [500; 4]);
+++
+++        // Spread from 1x to 2x over the frame, ending exactly at 2x.
+++        let mut samples = [1000i16; 4];
+++        apply_volume(&mut samples, 1.0, 2.0);
+++        assert_eq!(samples, [1250, 1500, 1750, 2000]);
+++    }
+++
+++    #[test]
+++    fn apply_volume_clips_instead_of_wrapping() {
+++        let mut samples = [30000i16, -30000];
+++        apply_volume(&mut samples, 2.0, 2.0);
+++        assert_eq!(samples, [i16::MAX, i16::MIN]);
+++    }
+++
+++    #[test]
+++    fn dtx_frames_are_left_alone() {
+++        let mut volume = AudioVolume::new(0.5);
+++        let mut buffer = [1u8, 2, 3];
+++        assert_eq!(volume.process(&mut buffer, 2), 2);
+++        assert_eq!(buffer, [1, 2, 3]);
+++    }
+++
+++    #[test]
+++    fn is_unchanged_waits_for_the_volume_to_settle() {
+++        let mut volume = AudioVolume::new(0.5);
+++        assert!(!volume.is_unchanged());
+++        volume.target = 1.0;
+++        // The last frame still played at 0.5.
+++        assert!(!volume.is_unchanged());
+++        assert!(AudioVolume::new(1.0).is_unchanged());
+++    }
+++}
++diff --git a/src/rust/src/electron.rs b/src/rust/src/electron.rs
++index 962d93e..2a8bdde 100644
++--- a/src/rust/src/electron.rs
+++++ b/src/rust/src/electron.rs
++@@ -1840,6 +1840,22 @@ fn setIncomingAudioMuted(mut cx: FunctionContext) -> JsResult<JsValue> {
++     Ok(cx.undefined().upcast())
++ }
++ 
+++#[allow(non_snake_case)]
+++fn setIncomingAudioVolume(mut cx: FunctionContext) -> JsResult<JsValue> {
+++    let client_id = cx.argument::<JsNumber>(0)?.value(&mut cx) as group_call::ClientId;
+++    let demux_id = cx.argument::<JsNumber>(1)?.value(&mut cx) as DemuxId;
+++    let volume = cx.argument::<JsNumber>(2)?.value(&mut cx) as f32;
+++
+++    with_call_endpoint(&mut cx, |endpoint| {
+++        endpoint
+++            .call_manager
+++            .set_incoming_audio_volume(client_id, demux_id, volume);
+++        Ok(())
+++    })
+++    .or_else(|err: anyhow::Error| cx.throw_error(format!("{}", err)))?;
+++    Ok(cx.undefined().upcast())
+++}
+++
++ #[allow(non_snake_case)]
++ fn setOutgoingVideoMuted(mut cx: FunctionContext) -> JsResult<JsValue> {
++     let client_id = cx.argument::<JsNumber>(0)?.value(&mut cx) as group_call::ClientId;
++@@ -3496,6 +3512,7 @@ fn register(mut cx: ModuleContext) -> NeonResult<()> {
++     )?;
++     cx.export_function("cm_sendRemoteMuteRequest", sendRemoteMuteRequest)?;
++     cx.export_function("cm_setIncomingAudioMuted", setIncomingAudioMuted)?;
+++    cx.export_function("cm_setIncomingAudioVolume", setIncomingAudioVolume)?;
++     cx.export_function("cm_setOutgoingVideoMuted", setOutgoingVideoMuted)?;
++     cx.export_function("cm_setPresenting", setPresenting)?;
++     cx.export_function(
++diff --git a/src/rust/src/lib.rs b/src/rust/src/lib.rs
++index a735444..5576b24 100644
++--- a/src/rust/src/lib.rs
+++++ b/src/rust/src/lib.rs
++@@ -50,6 +50,7 @@ pub mod core {
++     pub mod endpoint;
++     pub mod group_call;
++     pub mod incoming_audio;
+++    pub mod incoming_audio_volume;
++     pub mod platform;
++     pub mod signaling;
++     pub mod util;
 diff --git a/scripts/incoming-audio.diff b/scripts/incoming-audio.diff
 new file mode 100644
 index 0000000000000000000000000000000000000000..b94ce7fd25df53deccf9a8394479016f92fa9720

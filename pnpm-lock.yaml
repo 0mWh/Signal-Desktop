@@ -254,7 +254,7 @@ pnpmfileChecksum: sha256-kZhZMMNSEVrDJz3i6QaIAFyPKzgAok2pnw9DPvVf18o=
 patchedDependencies:
   '@electron/universal': 506a5defc2fc12cdae1092759ae376a9fd8f1731ef1d38cf2aee2d1ec752acde
   '@napi-rs/canvas@0.1.61': d232c1154bffd88fa8df40fc91dc36098b29aba725d826c24ce74cfac7803919
-  '@signalapp/ringrtc': 6ee4bbbe605a3aac9a16144ff38426e5600829842c1e64f3bb19c816eb5cea1e
+  '@signalapp/ringrtc': 0233bc2deea3751547c2f052361c595de064c736f7b72f2d2b193c5601c9f837
   '@types/chai': b1cea4e432957039e7f72a32140d7a718258944078c5d5bdb40ad62b8717cb97
   '@types/fabric@4.5.3': e5f339ecf72fbab1c91505e7713e127a7184bfe8164aa3a9afe9bf45a0ad6b89
   '@vitest/expect@2.0.5': e8a96f71e52bf903c9f1eadba4740489a0beb48da33db52354adca484fe1f495
@@ -293,7 +293,7 @@ importers:
         version: link:packages/mute-state-change
       '@signalapp/ringrtc':
         specifier: 2.77.0
-        version: 2.77.0(patch_hash=6ee4bbbe605a3aac9a16144ff38426e5600829842c1e64f3bb19c816eb5cea1e)(supports-color@8.1.1)
+        version: 2.77.0(patch_hash=0233bc2deea3751547c2f052361c595de064c736f7b72f2d2b193c5601c9f837)(supports-color@8.1.1)
       '@signalapp/sqlcipher':
         specifier: 4.1.0
         version: 4.1.0
@@ -15935,7 +15935,7 @@ snapshots:
       lodash: 4.18.1
       quill-delta: 5.1.0
 
-  '@signalapp/ringrtc@2.77.0(patch_hash=6ee4bbbe605a3aac9a16144ff38426e5600829842c1e64f3bb19c816eb5cea1e)(supports-color@8.1.1)':
+  '@signalapp/ringrtc@2.77.0(patch_hash=0233bc2deea3751547c2f052361c595de064c736f7b72f2d2b193c5601c9f837)(supports-color@8.1.1)':
     dependencies:
       https-proxy-agent: 7.0.6(supports-color@8.1.1)
       tar: 7.5.22
