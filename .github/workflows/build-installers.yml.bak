@@ -1,0 +1,177 @@
+# Builds unsigned Signal Desktop installers from this repository, which already has the
+# call mods applied: a .deb for Linux (x64 and arm64), an .exe (NSIS) for Windows x64 and
+# a .dmg for macOS arm64. RingRTC is built from source during `pnpm install`; its build
+# folder is cached, so only the first run (or a RingRTC change) is slow.
+
+name: Build installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Branch, tag or commit to build
+        default: HEAD
+
+env:
+  # Steps below edit package.json, so stop pnpm from pausing to ask whether to reinstall.
+  npm_config_verify_deps_before_run: false
+  pnpm_config_verify_deps_before_run: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x64
+            os: ubuntu-24.04
+            arch: x64
+          - name: Linux arm64
+            os: ubuntu-24.04-arm
+            arch: arm64
+          - name: Windows x64
+            os: windows-2025
+            arch: x64
+          - name: macOS arm64
+            # Desktop's icon needs actool from Xcode 26.
+            os: macos-26
+            arch: arm64
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # HEAD means the branch the workflow was started from.
+          ref: ${{ inputs.commit != 'HEAD' && inputs.commit || '' }}
+
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.24.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.23.0
+          cache: pnpm
+
+      # RingRTC's source, WebRTC download and Rust build, and Electron's downloads.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/signal-desktop
+            ~/.cache/electron
+            ~/.cache/electron-builder
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: build-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('patches/@signalapp__ringrtc.patch', 'pnpm-lock.yaml') }}
+          restore-keys: build-${{ runner.os }}-${{ matrix.arch }}-
+
+      # requires protoc, and on Linux libpulse-dev, to build RingRTC (rustup, cmake,
+      # python3 and git come with the runners)
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libpulse-dev protobuf-compiler
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        # RingRTC's scripts call grealpath, from coreutils.
+        run: brew install protobuf coreutils
+      - name: Install build tools (Windows)
+        if: runner.os == 'Windows'
+        run: choco install protoc -y --no-progress
+
+      # Desktop's macOS-only addons don't build on Linux or Windows; Signal's CI skips
+      # node-gyp there the same way.
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: pnpm install --frozen-lockfile
+        env:
+          npm_config_node_gyp: echo
+      - name: Install dependencies (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          touch noop.js
+          pnpm install --frozen-lockfile
+          rm noop.js
+        env:
+          NPM_CONFIG_NODE_GYP: ${{ github.workspace }}\noop.js
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build .deb
+        if: runner.os == 'Linux'
+        run: |
+          pnpm run prepare-linux-build deb ${{ matrix.arch }}
+          pnpm run build-linux
+
+      - name: Build .exe
+        if: runner.os == 'Windows'
+        run: |
+          # Without the certificate fields, Signal's sign script skips signing.
+          node -e "
+            const fs = require('node:fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            delete pkg.build.win.signtoolOptions.certificateSubjectName;
+            delete pkg.build.win.signtoolOptions.certificateSha1;
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+          "
+          pnpm run generate
+          pnpm run build:rolldown:prod
+          pnpm run build:release --publish=never
+
+      - name: Build .dmg
+        if: runner.os == 'macOS'
+        run: |
+          touch noop.sh
+          chmod +x noop.sh
+          pnpm run generate
+          pnpm run build:rolldown:prod
+          # RingRTC is built for this runner's arch only, so no universal or x64 build.
+          pnpm run build:release --publish=never --mac dmg --${{ matrix.arch }}
+        env:
+          SIGN_MACOS_SCRIPT: noop.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signal-desktop-${{ runner.os }}-${{ matrix.arch }}
+          path: |
+            release/*.deb
+            release/*.exe
+            release/*.dmg
+          if-no-files-found: error
+
+  # Workflow artifacts need a GitHub login to download; release files in a public
+  # repository don't.
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          gh release create "build-${{ github.run_number }}" installers/* \
+            --repo "${{ github.repository }}" \
+            --target "$COMMIT" \
+            --title "Build ${{ github.run_number }} (${COMMIT:0:10})" \
+            --notes "Unsigned installers built from $COMMIT."
