@@ -1,0 +1,616 @@
+diff --git a/dist/ringrtc/Service.d.ts b/dist/ringrtc/Service.d.ts
+index 04cad4ac8b23a7005b176b2a9d5b7d98402fcdc1..50c55a359b64942b801a3bd8b982a1f24e7f4aed 100644
+--- a/dist/ringrtc/Service.d.ts	
++++ b/dist/ringrtc/Service.d.ts	
+@@ -613,6 +613,7 @@ export declare class GroupCall {
+     setOutgoingAudioMuted(muted: boolean): void;
+     setOutgoingAudioMutedRemotely(source: number): void;
+     sendRemoteMuteRequest(target: number): void;
++    setIncomingAudioMuted(demuxId: number, muted: boolean): void;
+     react(value: string): void;
+     raiseHand(raise: boolean): void;
+     setOutgoingVideoMuted(muted: boolean): void;
+@@ -752,6 +753,7 @@ export type CallManager = {
+     setOutgoingAudioMuted(clientId: GroupCallClientId, muted: boolean): void;
+     setOutgoingAudioMutedRemotely(clientId: GroupCallClientId, source: number): void;
+     sendRemoteMuteRequest(clientId: GroupCallClientId, target: number): void;
++    setIncomingAudioMuted(clientId: GroupCallClientId, demuxId: number, muted: boolean): void;
+     setOutgoingVideoMuted(clientId: GroupCallClientId, muted: boolean): void;
+     setPresenting(clientId: GroupCallClientId, presenting: boolean): void;
+     setOutgoingGroupCallVideoIsScreenShare(clientId: GroupCallClientId, isScreenShare: boolean): void;
+diff --git a/dist/ringrtc/Service.js b/dist/ringrtc/Service.js
+index 4dcc8c7c6fe5536a845559171d886c9f1e5fb0e8..98222bdee493e2fe07aa30fdefe9128b392d6d46 100644
+--- a/dist/ringrtc/Service.js	
++++ b/dist/ringrtc/Service.js	
+@@ -129,6 +129,8 @@ NativeCallManager.prototype.setOutgoingAudioMutedRemotely =
+     Native_1.default.cm_setOutgoingAudioMutedRemotely;
+ NativeCallManager.prototype.sendRemoteMuteRequest =
+     Native_1.default.cm_sendRemoteMuteRequest;
++NativeCallManager.prototype.setIncomingAudioMuted =
++    Native_1.default.cm_setIncomingAudioMuted;
+ NativeCallManager.prototype.setOutgoingVideoMuted =
+     Native_1.default.cm_setOutgoingVideoMuted;
+ NativeCallManager.prototype.setOutgoingGroupCallVideoIsScreenShare =
+@@ -1745,6 +1747,11 @@ class GroupCall {
+         this._callManager.sendRemoteMuteRequest(this._clientId, target);
+     }
+     // Called by UI
++    setIncomingAudioMuted(demuxId, muted) {
++        this.logInfo(`setIncomingAudioMuted: ${demuxId} ${muted}`);
++        this._callManager.setIncomingAudioMuted(this._clientId, demuxId, muted);
++    }
++    // Called by UI
+     react(value) {
+         this._callManager.groupReact(this._clientId, value);
+     }
+diff --git a/package.json b/package.json
+index e2491eb17b841da871e3fba922ff053e32042218..b6dba75d20f7497ccfbb8b8326f553b39a2a6cf3 100644
+--- a/package.json	
++++ b/package.json	
+@@ -15,7 +15,9 @@
+     "dist/ringrtc/*.js",
+     "dist/ringrtc/*.d.ts",
+     "dist/acknowledgments.md",
+-    "scripts/fetch-prebuild.js"
++    "scripts/fetch-prebuild.js",
++    "scripts/build-from-source.js",
++    "scripts/incoming-audio.diff"
+   ],
+   "bin": {
+     "virtual_audio": "dist/bin/virtual_audio.sh"
+diff --git a/scripts/build-from-source.js b/scripts/build-from-source.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..aef5153ee37f21ce529b817c1f83c7ac4c73ad7b
+--- /dev/null
++++ b/scripts/build-from-source.js	
+@@ -0,0 +1,77 @@
++//
++// Added by Signal-Desktop's patches/@signalapp__ringrtc.patch.
++//
++// Builds RingRTC's native library from source with the changes in DIFFS applied, in
++// place of the prebuilt one, which doesn't have them.
++//
++// Needs git, rustup, protoc, cmake, python3 and a POSIX shell (on Windows, Git Bash's).
++// The source, the WebRTC download and the Rust build are kept in RINGRTC_SOURCE_DIR
++// (by default ~/.cache/signal-desktop/ringrtc-VERSION) for the next time.
++//
++
++const { execFileSync } = require('node:child_process');
++const fs = require('node:fs');
++const os = require('node:os');
++const path = require('node:path');
++
++// Changes to RingRTC's source, applied in this order.
++const DIFFS = ['incoming-audio.diff'];
++
++function run(command, args, options) {
++  console.log(`> ${command} ${args.join(' ')}`);
++  execFileSync(command, args, { stdio: 'inherit', ...options });
++}
++
++// RingRTC's build scripts are shell scripts. On Windows, use the shell that comes with
++// Git for Windows if `sh` isn't on the PATH.
++function findShell() {
++  if (process.platform !== 'win32') {
++    return 'sh';
++  }
++  const gitCore = execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim();
++  const gitShell = path.resolve(gitCore, '..', '..', '..', 'bin', 'sh.exe');
++  return fs.existsSync(gitShell) ? gitShell : 'sh';
++}
++
++exports.build = function build(version) {
++  const sourceDir =
++    process.env.RINGRTC_SOURCE_DIR ||
++    path.join(os.homedir(), '.cache', 'signal-desktop', `ringrtc-${version}`);
++
++  if (!fs.existsSync(path.join(sourceDir, '.git'))) {
++    run('git', [
++      'clone',
++      '--depth=1',
++      `--branch=v${version}`,
++      'https://github.com/signalapp/ringrtc.git',
++      sourceDir,
++    ]);
++  }
++  // Start from the release's own source each time, but keep out/ and target/.
++  run('git', ['-C', sourceDir, 'reset', '--hard', '--quiet']);
++  run('git', ['-C', sourceDir, 'clean', '-d', '--force', '--quiet', '--', 'src']);
++  for (const diff of DIFFS) {
++    run('git', ['-C', sourceDir, 'apply', path.join(__dirname, diff)]);
++  }
++
++  console.log('Building RingRTC; this takes a few minutes the first time.');
++  const shell = findShell();
++  const env = { ...process.env, TARGET_ARCH: process.arch };
++  run(shell, ['bin/fetch-artifact', '--platform=desktop', '--release'], {
++    cwd: sourceDir,
++    env,
++  });
++  run(shell, ['bin/build-desktop', '--release', '--ringrtc-only'], {
++    cwd: sourceDir,
++    env,
++  });
++
++  const library = `libringrtc-${process.arch}.node`;
++  const built = path.join(sourceDir, 'src', 'node', 'build', process.platform, library);
++  const target = path.join(__dirname, '..', 'build', process.platform, library);
++  fs.mkdirSync(path.dirname(target), { recursive: true });
++  // Replace rather than write through: it may be a hard link into pnpm's store.
++  fs.rmSync(target, { force: true });
++  fs.copyFileSync(built, target);
++  console.log(`Installed ${target}`);
++};
+diff --git a/scripts/fetch-prebuild.js b/scripts/fetch-prebuild.js
+index d547eecc4a57ba88e8055bbcf19ade1b276bc564..fdd7dd2abc4f81ad817e8c44dee54fa243a7e0dd 100644
+--- a/scripts/fetch-prebuild.js	
++++ b/scripts/fetch-prebuild.js	
+@@ -47,9 +47,8 @@ async function main() {
+     process.exit(0);
+   }
+ 
+-  await downloadIfNeeded();
+-  console.log('extracting...');
+-  await tar.extract({ file: finalFile, onwarn: process.emitWarning });
++  // Signal-Desktop: build with incoming audio controls instead of downloading.
++  require('./build-from-source.js').build(VERSION);
+ }
+ 
+ async function downloadIfNeeded() {
+diff --git a/scripts/incoming-audio.diff b/scripts/incoming-audio.diff
+new file mode 100644
+index 0000000000000000000000000000000000000000..b94ce7fd25df53deccf9a8394479016f92fa9720
+--- /dev/null
++++ b/scripts/incoming-audio.diff	
+@@ -0,0 +1,451 @@
++diff --git a/src/rust/src/core/call_manager.rs b/src/rust/src/core/call_manager.rs
++index 9ad98e8..1d45787 100644
++--- a/src/rust/src/core/call_manager.rs
+++++ b/src/rust/src/core/call_manager.rs
++@@ -3531,6 +3531,7 @@ where
++     forward_group_call_api!(set_outgoing_audio_muted(muted: bool));
++     forward_group_call_api!(set_outgoing_audio_muted_remotely(source: DemuxId));
++     forward_group_call_api!(send_remote_mute_request(target: DemuxId));
+++    forward_group_call_api!(set_incoming_audio_muted(demux_id: DemuxId, muted: bool));
++     forward_group_call_api!(set_outgoing_video_muted(muted: bool));
++     forward_group_call_api!(set_presenting(presenting: bool));
++     forward_group_call_api!(set_sharing_screen(sharing_screen: bool));
++diff --git a/src/rust/src/core/group_call.rs b/src/rust/src/core/group_call.rs
++index a7d8e0d..59f93d6 100644
++--- a/src/rust/src/core/group_call.rs
+++++ b/src/rust/src/core/group_call.rs
++@@ -42,6 +42,7 @@ use crate::{
++         call_summary::{CallSummary, GroupCallSummary},
++         crypto::{self as frame_crypto, DecryptionErrorStats},
++         endorsements::{EndorsementUpdateError, EndorsementUpdateResultRef, EndorsementsCache},
+++        incoming_audio::IncomingAudioControls,
++         signaling,
++         util::uuid_to_string,
++     },
++@@ -971,6 +972,9 @@ pub struct Client {
++     // because WebRTC calls back to the PeerConnectionObserver
++     // synchronously.
++     frame_crypto_context: Arc<CallMutex<frame_crypto::Context>>,
+++    // Changes to incoming audio that apply on this device only.
+++    // Outside the actor state for the same reason as frame_crypto_context.
+++    incoming_audio: Arc<IncomingAudioControls>,
++     actor: Actor<State>,
++ }
++ 
++@@ -1154,6 +1158,9 @@ struct State {
++     // we change the keys from within the actor.
++     frame_crypto_context: Arc<CallMutex<frame_crypto::Context>>,
++ 
+++    // Shared with Client: the actor reads it when it reports audio levels.
+++    incoming_audio: Arc<IncomingAudioControls>,
+++
++     // If we receive a media key before we know about the remote device,
++     // we store it here until we do know about the remote device.
++     pending_media_receive_keys: Vec<(
++@@ -1346,6 +1353,8 @@ impl Client {
++             "Frame encryption context",
++         ));
++         let frame_crypto_context_for_outside_actor = frame_crypto_context.clone();
+++        let incoming_audio = Arc::new(IncomingAudioControls::default());
+++        let incoming_audio_for_outside_actor = incoming_audio.clone();
++         let client = Self {
++             client_id,
++             group_id: group_id.clone(),
++@@ -1456,6 +1465,7 @@ impl Client {
++                     group_send_endorsement_cache,
++ 
++                     frame_crypto_context,
+++                    incoming_audio,
++                     pending_media_receive_keys: Vec::new(),
++                     media_send_key_rotation_state: KeyRotationState::Applied,
++ 
++@@ -1484,6 +1494,7 @@ impl Client {
++                 })
++             })?,
++             frame_crypto_context: frame_crypto_context_for_outside_actor,
+++            incoming_audio: incoming_audio_for_outside_actor,
++         };
++ 
++         // After we have the actor, we can initialize the observer implementations,
++@@ -1645,7 +1656,10 @@ impl Client {
++             (state.audio_levels_interval, state.next_audio_levels_time)
++             && now >= next_audio_levels_time
++         {
++-            let (captured_level, received_levels) = state.peer_connection.get_audio_levels();
+++            let (captured_level, mut received_levels) = state.peer_connection.get_audio_levels();
+++            state
+++                .incoming_audio
+++                .report_muted_levels(&mut received_levels, now);
++             state
++                 .observer
++                 .handle_audio_levels(state.client_id, captured_level, received_levels);
++@@ -2228,6 +2242,16 @@ impl Client {
++         });
++     }
++ 
+++    /// Mutes or unmutes a remote device's incoming audio on this device only
+++    /// (see IncomingAudioControls).
+++    pub fn set_incoming_audio_muted(&self, demux_id: DemuxId, muted: bool) {
+++        debug!(
+++            "group_call::Client(outer)::set_incoming_audio_muted(client_id: {}, demux_id: {}, muted: {})",
+++            self.client_id, demux_id, muted
+++        );
+++        self.incoming_audio.set_muted(demux_id, muted);
+++    }
+++
++     pub fn send_remote_mute_request(&self, target: DemuxId) {
++         debug!(
++             "group_call::Client(outer)::send_remote_mute_request(client_id: {}, target: {})",
++@@ -5461,11 +5485,19 @@ impl PeerConnectionObserverTrait for PeerConnectionObserverImpl {
++ 
++     fn get_media_plaintext_buffer_size(
++         &mut self,
++-        _track_id: u32,
++-        _is_audio: bool,
+++        track_id: u32,
+++        is_audio: bool,
++         ciphertext_size: usize,
++     ) -> usize {
++-        Client::get_plaintext_buffer_size(ciphertext_size)
+++        let plaintext_size = Client::get_plaintext_buffer_size(ciphertext_size);
+++        match &self.client {
+++            Some(client) => {
+++                client
+++                    .incoming_audio
+++                    .plaintext_buffer_size(track_id, is_audio, plaintext_size)
+++            }
+++            None => plaintext_size,
+++        }
++     }
++ 
++     // See comment on FRAME_ENCRYPTION_FOOTER_LEN for more details on the format
++diff --git a/src/rust/src/core/incoming_audio.rs b/src/rust/src/core/incoming_audio.rs
++new file mode 100644
++index 0000000..8cf0c41
++--- /dev/null
+++++ b/src/rust/src/core/incoming_audio.rs
++@@ -0,0 +1,277 @@
+++//
+++// Copyright 2026 Signal Messenger, LLC
+++// SPDX-License-Identifier: AGPL-3.0-only
+++//
+++
+++//! Mutes the incoming audio of one remote device in a group call on this device only.
+++//! Nothing is sent to the SFU or to the remote device.
+++//!
+++//! WebRTC decodes and mixes incoming audio itself. The only place RingRTC sees one
+++//! device's audio on its own is the encrypted Opus frame it decrypts for WebRTC, through
+++//! group_call's PeerConnectionObserver. A muted device's audio frames get a zero-sized
+++//! plaintext buffer, so they fail to decrypt, and WebRTC plays an audio frame that fails to
+++//! decrypt as silence (see ChannelReceive::ReceivePacket). Video is not affected. WebRTC
+++//! then measures no level for the device, so whether it is still sending sound is worked
+++//! out from the sizes and timing of its frames, and reported as its level instead.
+++
+++use std::{
+++    collections::HashMap,
+++    time::{Duration, Instant},
+++};
+++
+++use crate::{
+++    core::call_mutex::CallMutex,
+++    lite::sfu::DemuxId,
+++    webrtc::peer_connection::{AudioLevel, ReceivedAudioLevel},
+++};
+++
+++// Group calls send Opus with DTX: during silence, WebRTC's Opus encoder sends at most one
+++// frame of 2 bytes or less when silence starts, plus an occasional comfort-noise update
+++// (about every 400 ms). While there is sound, it sends a full-size frame every packet time
+++// (20 or 60 ms).
+++//
+++// Frames of this many plaintext bytes or fewer are DTX (silence) frames.
+++const OPUS_DTX_MAX_FRAME_SIZE: usize = 2;
+++
+++// Sound frames from a muted device closer together than this count as one run of sound.
+++// Isolated comfort-noise updates are much further apart.
+++const MUTED_SOUND_MAX_FRAME_GAP: Duration = Duration::from_millis(150);
+++// A run of sound frames must last this long before a muted device counts as making sound,
+++// so that a single comfort-noise update doesn't.
+++const MUTED_SOUND_MIN_RUN: Duration = Duration::from_millis(100);
+++// How long after its last sound frame a muted device still counts as making sound.
+++const MUTED_SOUND_LINGER: Duration = Duration::from_millis(250);
+++// The audio level reported for a muted device while it is making sound. Apps show it like
+++// any other speaking level (in Desktop's grading, this is the second-highest step).
+++const MUTED_SOUND_LEVEL: AudioLevel = 8000;
+++
+++/// The remote devices whose incoming audio is muted on this device. WebRTC checks it for
+++/// every incoming frame, from its own threads.
+++pub struct IncomingAudioControls {
+++    mutes: CallMutex<HashMap<DemuxId, MutedAudio>>,
+++}
+++
+++impl Default for IncomingAudioControls {
+++    fn default() -> Self {
+++        Self {
+++            mutes: CallMutex::new(HashMap::new(), "Incoming audio muted on this device"),
+++        }
+++    }
+++}
+++
+++impl IncomingAudioControls {
+++    pub fn set_muted(&self, demux_id: DemuxId, muted: bool) {
+++        let mut mutes = self.mutes.lock_or_ignore_poison();
+++        if muted {
+++            mutes.entry(demux_id).or_default();
+++        } else {
+++            mutes.remove(&demux_id);
+++        }
+++    }
+++
+++    /// Called for every incoming frame before it is decrypted, with the plaintext size it
+++    /// needs. Returns the size of the plaintext buffer to give it.
+++    pub fn plaintext_buffer_size(
+++        &self,
+++        demux_id: DemuxId,
+++        is_audio: bool,
+++        plaintext_size: usize,
+++    ) -> usize {
+++        if is_audio && let Some(muted) = self.mutes.lock_or_ignore_poison().get_mut(&demux_id) {
+++            muted.note_frame(plaintext_size, Instant::now());
+++            // Fails the decrypt, which WebRTC plays as silence.
+++            return 0;
+++        }
+++        plaintext_size
+++    }
+++
+++    /// Replaces the levels WebRTC measured for muted devices (always silence, because
+++    /// their audio isn't decoded) with whether they are still sending sound.
+++    pub fn report_muted_levels(&self, received_levels: &mut [ReceivedAudioLevel], now: Instant) {
+++        let mutes = self.mutes.lock_or_ignore_poison();
+++        for received in received_levels {
+++            if let Some(muted) = mutes.get(&received.demux_id) {
+++                received.level = if muted.is_making_sound(now) {
+++                    MUTED_SOUND_LEVEL
+++                } else {
+++                    0
+++                };
+++            }
+++        }
+++    }
+++}
+++
+++/// Tracks whether a muted device is still sending sound, from the sizes and timing of its
+++/// audio frames.
+++#[derive(Debug, Default)]
+++struct MutedAudio {
+++    // When the current run of sound frames started.
+++    sound_started: Option<Instant>,
+++    // When the latest sound frame arrived.
+++    last_sound: Option<Instant>,
+++}
+++
+++impl MutedAudio {
+++    fn note_frame(&mut self, plaintext_size: usize, now: Instant) {
+++        if plaintext_size <= OPUS_DTX_MAX_FRAME_SIZE {
+++            return;
+++        }
+++        let continues_run = self
+++            .last_sound
+++            .is_some_and(|last| now.saturating_duration_since(last) <= MUTED_SOUND_MAX_FRAME_GAP);
+++        if !continues_run {
+++            self.sound_started = Some(now);
+++        }
+++        self.last_sound = Some(now);
+++    }
+++
+++    fn is_making_sound(&self, now: Instant) -> bool {
+++        match (self.sound_started, self.last_sound) {
+++            (Some(started), Some(last)) => {
+++                now.saturating_duration_since(last) <= MUTED_SOUND_LINGER
+++                    && last.saturating_duration_since(started) >= MUTED_SOUND_MIN_RUN
+++            }
+++            _ => false,
+++        }
+++    }
+++}
+++
+++#[cfg(test)]
+++mod tests {
+++    use super::*;
+++
+++    // An Opus frame with sound in a group call: 32 kbps for 20 ms.
+++    const SOUND_FRAME_SIZE: usize = 80;
+++
+++    fn ms(millis: u64) -> Duration {
+++        Duration::from_millis(millis)
+++    }
+++
+++    // Runs a frame through the first of the two calls WebRTC's frame decryptor makes
+++    // (through the PeerConnectionObserver): asking for the plaintext buffer size. Returns
+++    // the buffer size, and the frame if it would decrypt.
+++    fn receive(
+++        controls: &IncomingAudioControls,
+++        demux_id: DemuxId,
+++        is_audio: bool,
+++        frame: &[u8],
+++    ) -> (usize, Option<Vec<u8>>) {
+++        let size = controls.plaintext_buffer_size(demux_id, is_audio, frame.len());
+++        (size, (size >= frame.len()).then(|| frame.to_vec()))
+++    }
+++
+++    #[test]
+++    fn muted_audio_fails_to_decrypt() {
+++        let controls = IncomingAudioControls::default();
+++        let frame = [7u8; SOUND_FRAME_SIZE];
+++        assert_eq!(receive(&controls, 1, true, &frame).1, Some(frame.to_vec()));
+++
+++        controls.set_muted(1, true);
+++        assert_eq!(receive(&controls, 1, true, &frame), (0, None));
+++        // Video from the same device, and audio from everyone else, still come through.
+++        assert_eq!(receive(&controls, 1, false, &frame).1, Some(frame.to_vec()));
+++        assert_eq!(receive(&controls, 2, true, &frame).1, Some(frame.to_vec()));
+++        // Only the muted device's frames are tracked for the "still making sound" signal.
+++        {
+++            let mutes = controls.mutes.lock_or_ignore_poison();
+++            assert!(mutes[&1].last_sound.is_some());
+++            assert!(!mutes.contains_key(&2));
+++        }
+++
+++        controls.set_muted(1, false);
+++        assert!(controls.mutes.lock_or_ignore_poison().is_empty());
+++        assert_eq!(receive(&controls, 1, true, &frame).1, Some(frame.to_vec()));
+++    }
+++
+++    #[test]
+++    fn muted_audio_needs_a_run_of_sound_frames() {
+++        let start = Instant::now();
+++        let mut audio = MutedAudio::default();
+++        assert!(!audio.is_making_sound(start));
+++
+++        // 20 ms frames: sound once they have kept coming for 100 ms.
+++        for i in 0..=4 {
+++            audio.note_frame(SOUND_FRAME_SIZE, start + ms(20 * i));
+++            assert!(!audio.is_making_sound(start + ms(20 * i)), "frame {i}");
+++        }
+++        audio.note_frame(SOUND_FRAME_SIZE, start + ms(100));
+++        assert!(audio.is_making_sound(start + ms(100)));
+++
+++        // It lingers briefly after the last frame, then stops.
+++        assert!(audio.is_making_sound(start + ms(350)));
+++        assert!(!audio.is_making_sound(start + ms(351)));
+++
+++        // After a pause, a new run has to build up again.
+++        audio.note_frame(SOUND_FRAME_SIZE, start + ms(600));
+++        assert!(!audio.is_making_sound(start + ms(600)));
+++        audio.note_frame(SOUND_FRAME_SIZE, start + ms(700));
+++        assert!(audio.is_making_sound(start + ms(700)));
+++    }
+++
+++    #[test]
+++    fn muted_audio_with_60ms_frames() {
+++        let start = Instant::now();
+++        let mut audio = MutedAudio::default();
+++        audio.note_frame(3 * SOUND_FRAME_SIZE, start);
+++        audio.note_frame(3 * SOUND_FRAME_SIZE, start + ms(60));
+++        assert!(!audio.is_making_sound(start + ms(60)));
+++        audio.note_frame(3 * SOUND_FRAME_SIZE, start + ms(120));
+++        assert!(audio.is_making_sound(start + ms(120)));
+++    }
+++
+++    #[test]
+++    fn muted_audio_ignores_silence() {
+++        let start = Instant::now();
+++        let mut audio = MutedAudio::default();
+++
+++        // DTX frames (2 bytes or less) never count, however often they come.
+++        for i in 0..50 {
+++            audio.note_frame(1, start + ms(20 * i));
+++            audio.note_frame(OPUS_DTX_MAX_FRAME_SIZE, start + ms(20 * i + 10));
+++            assert!(!audio.is_making_sound(start + ms(20 * i + 10)));
+++        }
+++
+++        // Comfort noise updates are full frames, but only one every 400 ms.
+++        for i in 0..10 {
+++            audio.note_frame(SOUND_FRAME_SIZE, start + ms(1000 + 400 * i));
+++            assert!(!audio.is_making_sound(start + ms(1000 + 400 * i)));
+++        }
+++    }
+++
+++    #[test]
+++    fn sound_from_muted_devices_replaces_their_levels() {
+++        let start = Instant::now();
+++        let controls = IncomingAudioControls::default();
+++        controls.set_muted(1, true);
+++        controls.set_muted(2, true);
+++        {
+++            let mut mutes = controls.mutes.lock_or_ignore_poison();
+++            let talking = mutes.get_mut(&1).unwrap();
+++            for i in 0..=10 {
+++                talking.note_frame(SOUND_FRAME_SIZE, start + ms(20 * i));
+++            }
+++        }
+++
+++        let mut received_levels = vec![
+++            ReceivedAudioLevel {
+++                demux_id: 1,
+++                level: 0,
+++            },
+++            ReceivedAudioLevel {
+++                demux_id: 2,
+++                level: 0,
+++            },
+++            ReceivedAudioLevel {
+++                demux_id: 3,
+++                level: 1234,
+++            },
+++        ];
+++        controls.report_muted_levels(&mut received_levels, start + ms(200));
+++        let levels: Vec<_> = received_levels.iter().map(|r| r.level).collect();
+++        assert_eq!(levels, vec![MUTED_SOUND_LEVEL, 0, 1234]);
+++
+++        controls.report_muted_levels(&mut received_levels, start + ms(1000));
+++        let levels: Vec<_> = received_levels.iter().map(|r| r.level).collect();
+++        assert_eq!(levels, vec![0, 0, 1234]);
+++    }
+++}
++diff --git a/src/rust/src/electron.rs b/src/rust/src/electron.rs
++index df8f3eb..962d93e 100644
++--- a/src/rust/src/electron.rs
+++++ b/src/rust/src/electron.rs
++@@ -1824,6 +1824,22 @@ fn sendRemoteMuteRequest(mut cx: FunctionContext) -> JsResult<JsValue> {
++     Ok(cx.undefined().upcast())
++ }
++ 
+++#[allow(non_snake_case)]
+++fn setIncomingAudioMuted(mut cx: FunctionContext) -> JsResult<JsValue> {
+++    let client_id = cx.argument::<JsNumber>(0)?.value(&mut cx) as group_call::ClientId;
+++    let demux_id = cx.argument::<JsNumber>(1)?.value(&mut cx) as DemuxId;
+++    let muted = cx.argument::<JsBoolean>(2)?.value(&mut cx);
+++
+++    with_call_endpoint(&mut cx, |endpoint| {
+++        endpoint
+++            .call_manager
+++            .set_incoming_audio_muted(client_id, demux_id, muted);
+++        Ok(())
+++    })
+++    .or_else(|err: anyhow::Error| cx.throw_error(format!("{}", err)))?;
+++    Ok(cx.undefined().upcast())
+++}
+++
++ #[allow(non_snake_case)]
++ fn setOutgoingVideoMuted(mut cx: FunctionContext) -> JsResult<JsValue> {
++     let client_id = cx.argument::<JsNumber>(0)?.value(&mut cx) as group_call::ClientId;
++@@ -3479,6 +3495,7 @@ fn register(mut cx: ModuleContext) -> NeonResult<()> {
++         setOutgoingAudioMutedRemotely,
++     )?;
++     cx.export_function("cm_sendRemoteMuteRequest", sendRemoteMuteRequest)?;
+++    cx.export_function("cm_setIncomingAudioMuted", setIncomingAudioMuted)?;
++     cx.export_function("cm_setOutgoingVideoMuted", setOutgoingVideoMuted)?;
++     cx.export_function("cm_setPresenting", setPresenting)?;
++     cx.export_function(
++diff --git a/src/rust/src/lib.rs b/src/rust/src/lib.rs
++index c3a377f..a735444 100644
++--- a/src/rust/src/lib.rs
+++++ b/src/rust/src/lib.rs
++@@ -49,6 +49,7 @@ pub mod core {
++     pub mod endorsements;
++     pub mod endpoint;
++     pub mod group_call;
+++    pub mod incoming_audio;
++     pub mod platform;
++     pub mod signaling;
++     pub mod util;

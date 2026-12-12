@@ -18,6 +18,8 @@ export type CallingParticipantMenuProps = Readonly<{
   onBlockFromCall: (() => void) | null;
   onMuteAudio: (() => void) | null;
   onUnmuteAudio: (() => void) | null;
+  onMuteForMe: (() => void) | null;
+  onUnmuteForMe: (() => void) | null;
   onViewProfile: (() => void) | null;
   onGoToChat: (() => void) | null;
   onRemoveFromCall: (() => void) | null;
@@ -33,6 +35,8 @@ export function CallingParticipantMenu({
   onBlockFromCall,
   onMuteAudio,
   onUnmuteAudio,
+  onMuteForMe,
+  onUnmuteForMe,
   onViewProfile,
   onGoToChat,
   onRemoveFromCall,
@@ -53,6 +57,16 @@ export function CallingParticipantMenu({
       >
         <AxoMenuBuilder.Trigger>{children}</AxoMenuBuilder.Trigger>
         <AxoMenuBuilder.Content align={align} side={side}>
+          {onMuteForMe && (
+            <AxoMenuBuilder.Item symbol="speaker-slash" onSelect={onMuteForMe}>
+              {i18n('icu:CallingParticipantMenu__MuteForMe')}
+            </AxoMenuBuilder.Item>
+          )}
+          {onUnmuteForMe && (
+            <AxoMenuBuilder.Item symbol="speaker" onSelect={onUnmuteForMe}>
+              {i18n('icu:CallingParticipantMenu__UnmuteForMe')}
+            </AxoMenuBuilder.Item>
+          )}
           {onMuteAudio && (
             <AxoMenuBuilder.Item
               symbol="mic-slash"

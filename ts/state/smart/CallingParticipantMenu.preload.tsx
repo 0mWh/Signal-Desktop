@@ -74,8 +74,13 @@ export const SmartCallingParticipantMenu = memo(
 
     const { showContactModal } = useGlobalModalActions();
     const { showConversation } = useConversationsActions();
-    const { blockClient, setLocalAudio, removeClient, sendRemoteMute } =
-      useCallingActions();
+    const {
+      blockClient,
+      setLocalAudio,
+      removeClient,
+      sendRemoteMute,
+      setParticipantAudioMutedLocally,
+    } = useCallingActions();
 
     let participantTitle: string | undefined;
     let onMuteAudio: (() => void) | null;
@@ -122,6 +127,31 @@ export const SmartCallingParticipantMenu = memo(
       }
     }
 
+    // "Mute for me" silences a participant on this device only.
+    let onMuteForMe: (() => void) | null = null;
+    let onUnmuteForMe: (() => void) | null = null;
+    const remoteParticipant =
+      activeCall &&
+      'localDemuxId' in activeCall &&
+      demuxId !== undefined &&
+      demuxId !== localDemuxId
+        ? activeCall.remoteParticipants.find(
+            participant => participant.demuxId === demuxId
+          )
+        : undefined;
+    if (remoteParticipant) {
+      const { aci } = remoteParticipant;
+      const isMutedForMe =
+        activeCallState?.locallyMutedAcis?.includes(aci) ?? false;
+      if (isMutedForMe) {
+        onUnmuteForMe = () =>
+          setParticipantAudioMutedLocally({ aci, muted: false });
+      } else {
+        onMuteForMe = () =>
+          setParticipantAudioMutedLocally({ aci, muted: true });
+      }
+    }
+
     let onBlockFromCall: (() => void) | null = null;
     let onRemoveFromCall: (() => void) | null = null;
     if (activeCallState?.callMode === CallMode.Adhoc) {
@@ -148,6 +178,8 @@ export const SmartCallingParticipantMenu = memo(
         onBlockFromCall={onBlockFromCall}
         onMuteAudio={onMuteAudio}
         onUnmuteAudio={onUnmuteAudio}
+        onMuteForMe={onMuteForMe}
+        onUnmuteForMe={onUnmuteForMe}
         onGoToChat={onGoToChat}
         onRemoveFromCall={onRemoveFromCall}
         onViewProfile={onViewProfile}

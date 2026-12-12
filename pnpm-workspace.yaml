@@ -137,6 +137,7 @@ patchedDependencies:
   # Note: Prefer adding without version so that pnpm attempts to re-apply the patch after an upgrade
   '@electron/universal': 'patches/@electron__universal.patch'
   '@napi-rs/canvas@0.1.61': 'patches/@napi-rs__canvas@0.1.61.patch'
+  '@signalapp/ringrtc': 'patches/@signalapp__ringrtc.patch'
   '@types/chai': 'patches/@types__chai.patch'
   '@types/fabric@4.5.3': 'patches/@types+fabric+4.5.3.patch'
   '@vitest/expect@2.0.5': 'patches/@vitest+expect+2.0.5.patch'

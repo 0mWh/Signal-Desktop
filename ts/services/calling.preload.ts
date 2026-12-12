@@ -629,6 +629,12 @@ class CallingClass {
   // can see our profile info. Only send once per aci until the next app start.
   readonly #sendProfileKeysForAdhocCallCache: Set<AciString>;
 
+  // Participants whose audio is muted on this device only, by call. Keyed by
+  // ACI so the mute survives a participant rejoining with a new demux ID.
+  readonly #locallyMutedAcisByCall = new Map<string, Set<AciString>>();
+  // The demux IDs that RingRTC currently has muted locally, by call.
+  readonly #appliedLocalAudioMutesByCall = new Map<string, Set<number>>();
+
   constructor() {
     this.#videoCapturer = new GumVideoCapturer();
     this.videoRenderer = new CanvasVideoRenderer();
@@ -1761,6 +1767,8 @@ class CallingClass {
           this.disableLocalVideo();
 
           delete this.#callsLookup[conversationId];
+          this.#locallyMutedAcisByCall.delete(conversationId);
+          this.#appliedLocalAudioMutesByCall.delete(conversationId);
 
           if (
             updateMessageState === GroupCallUpdateMessageState.SentJoin &&
@@ -2190,6 +2198,67 @@ class CallingClass {
     groupCall.sendRemoteMuteRequest(demuxId);
   }
 
+  // Mutes or unmutes every device of one participant on this device only.
+  // Nothing is sent to the participant or to the calling server.
+  public setParticipantAudioMutedLocally(
+    conversationId: string,
+    aci: AciString,
+    muted: boolean
+  ): void {
+    const groupCall = this.#getGroupCall(conversationId);
+    if (!groupCall) {
+      throw new Error('Could not find matching call');
+    }
+
+    let mutedAcis = this.#locallyMutedAcisByCall.get(conversationId);
+    if (!mutedAcis) {
+      mutedAcis = new Set();
+      this.#locallyMutedAcisByCall.set(conversationId, mutedAcis);
+    }
+    if (muted) {
+      mutedAcis.add(aci);
+    } else {
+      mutedAcis.delete(aci);
+    }
+
+    this.#applyLocalAudioMutes(conversationId, groupCall);
+  }
+
+  // Brings RingRTC's locally muted demux IDs in line with the muted ACIs.
+  // Runs on every group call state change, so a muted participant who
+  // rejoins (with a new demux ID) is muted again.
+  #applyLocalAudioMutes(conversationId: string, groupCall: GroupCall): void {
+    const mutedAcis = this.#locallyMutedAcisByCall.get(conversationId);
+    const appliedDemuxIds =
+      this.#appliedLocalAudioMutesByCall.get(conversationId) ??
+      new Set<number>();
+    if (!mutedAcis?.size && !appliedDemuxIds.size) {
+      return;
+    }
+
+    const demuxIdsToMute = new Set<number>();
+    for (const remoteDeviceState of groupCall.getRemoteDeviceStates() ?? []) {
+      const userIdBytes: Uint8Array<ArrayBuffer> = remoteDeviceState.userId;
+      const aci = bytesToUuid(userIdBytes);
+      if (aci && isAciString(aci) && mutedAcis?.has(aci)) {
+        demuxIdsToMute.add(remoteDeviceState.demuxId);
+      }
+    }
+
+    for (const demuxId of demuxIdsToMute) {
+      if (!appliedDemuxIds.has(demuxId)) {
+        groupCall.setIncomingAudioMuted(demuxId, true);
+      }
+    }
+    for (const demuxId of appliedDemuxIds) {
+      if (!demuxIdsToMute.has(demuxId)) {
+        groupCall.setIncomingAudioMuted(demuxId, false);
+      }
+    }
+
+    this.#appliedLocalAudioMutesByCall.set(conversationId, demuxIdsToMute);
+  }
+
   // See the comment in types/Calling.ts to explain why we have to do this conversion.
   #convertRingRtcConnectionState(
     connectionState: ConnectionState
@@ -2456,6 +2525,7 @@ class CallingClass {
     groupCall: GroupCall,
     callMode: CallMode.Group | CallMode.Adhoc
   ): void {
+    this.#applyLocalAudioMutes(conversationId, groupCall);
     this.#reduxInterface?.groupCallStateChange({
       conversationId,
       callMode,

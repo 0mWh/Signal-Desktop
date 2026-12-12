@@ -235,6 +235,7 @@ export type ActiveCallStateType = {
   mutedBy?: number;
   observedRemoteMute?: ObservedRemoteMuteType;
   reactions?: ActiveCallReactionsType;
+  locallyMutedAcis?: ReadonlyArray<AciString>;
 };
 export type WaitingCallStateType = ReadonlyDeep<{
   state: 'Waiting';
@@ -432,6 +433,11 @@ export type SetMutedByType = (
 export type ObservedRemoteMuteDucksType = ReadonlyDeep<{
   source: number;
   target: number;
+}>;
+
+export type SetParticipantAudioMutedLocallyType = ReadonlyDeep<{
+  aci: AciString;
+  muted: boolean;
 }>;
 
 export type SetGroupCallVideoRequestType = ReadonlyDeep<{
@@ -723,6 +729,8 @@ const SET_LOCAL_VIDEO_FULFILLED = 'calling/SET_LOCAL_VIDEO_FULFILLED';
 const SET_MUTED_BY = 'calling/SET_MUTED_BY';
 const OBSERVED_REMOTE_MUTE = 'calling/OBSERVED_REMOTE_MUTE';
 const SET_OUTGOING_RING = 'calling/SET_OUTGOING_RING';
+const SET_PARTICIPANT_AUDIO_MUTED_LOCALLY =
+  'calling/SET_PARTICIPANT_AUDIO_MUTED_LOCALLY';
 const SET_PRESENTING = 'calling/SET_PRESENTING';
 const SET_PRESENTING_SOURCES = 'calling/SET_PRESENTING_SOURCES';
 const SET_CAPTURER_BATON = 'calling/SET_CAPTURER_BATON';
@@ -1010,6 +1018,11 @@ type ObservedRemoteMuteActionType = ReadonlyDeep<{
   payload: ObservedRemoteMuteDucksType;
 }>;
 
+type SetParticipantAudioMutedLocallyActionType = ReadonlyDeep<{
+  type: 'calling/SET_PARTICIPANT_AUDIO_MUTED_LOCALLY';
+  payload: SetParticipantAudioMutedLocallyType;
+}>;
+
 type SetPresentingFulfilledActionType = ReadonlyDeep<{
   type: 'calling/SET_PRESENTING';
   payload?: PresentedSource;
@@ -1132,6 +1145,7 @@ export type CallingActionType =
   | ObservedRemoteMuteActionType
   | SetPresentingSourcesActionType
   | SetOutgoingRingActionType
+  | SetParticipantAudioMutedLocallyActionType
   | ToggleNeedsScreenRecordingPermissionsActionType
   | ToggleParticipantsActionType
   | TogglePipActionType
@@ -1327,6 +1341,32 @@ function sendRemoteMute(demuxId: number): SyncStateThunk<NoopActionType> {
 
     calling.sendRemoteMute(activeCall.conversationId, demuxId);
     dispatch(noopAction('sendRemoteMute'));
+  };
+}
+
+function setParticipantAudioMutedLocally(
+  payload: SetParticipantAudioMutedLocallyType
+): SyncStateThunk<SetParticipantAudioMutedLocallyActionType> {
+  return (dispatch, getState) => {
+    const state = getState();
+    const activeCall = getActiveCall(state.calling);
+    if (!isGroupOrAdhocCallState(activeCall)) {
+      log.warn(
+        'setParticipantAudioMutedLocally: Trying to mute locally without active group or adhoc call'
+      );
+      return;
+    }
+
+    calling.setParticipantAudioMutedLocally(
+      activeCall.conversationId,
+      payload.aci,
+      payload.muted
+    );
+
+    dispatch({
+      type: SET_PARTICIPANT_AUDIO_MUTED_LOCALLY,
+      payload,
+    });
   };
 }
 
@@ -3065,6 +3105,7 @@ export const actions = {
   setLocalVideo,
   setMutedBy,
   setOutgoingRing,
+  setParticipantAudioMutedLocally,
   setRendererCanvas,
   setSuggestLowerHand,
   startCall,
@@ -4276,6 +4317,28 @@ export function reducer(
           source,
           target,
         },
+      },
+    };
+  }
+
+  if (action.type === SET_PARTICIPANT_AUDIO_MUTED_LOCALLY) {
+    const { aci, muted } = action.payload;
+    const { activeCallState } = state;
+
+    if (activeCallState?.state !== 'Active') {
+      log.warn('Cannot mute a participant locally with no active call');
+      return state;
+    }
+
+    const otherMutedAcis = (activeCallState.locallyMutedAcis ?? []).filter(
+      mutedAci => mutedAci !== aci
+    );
+
+    return {
+      ...state,
+      activeCallState: {
+        ...activeCallState,
+        locallyMutedAcis: muted ? [...otherMutedAcis, aci] : otherMutedAcis,
       },
     };
   }
