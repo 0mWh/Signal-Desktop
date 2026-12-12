@@ -521,6 +521,7 @@ export default {
     hasCountMutedConversations: false,
     hasFailedStorySends: false,
     hasHideMenuBar: false,
+    hasIgnoreRemoteMuteRequests: false,
     hasIncomingCallNotifications: true,
     hasKeyTransparencyDisabled: false,
     hasLinkPreviews: true,
@@ -663,6 +664,9 @@ export default {
     ),
     onHasStoriesDisabledChanged: action('onHasStoriesDisabledChanged'),
     onHideMenuBarChange: action('onHideMenuBarChange'),
+    onIgnoreRemoteMuteRequestsChange: action(
+      'onIgnoreRemoteMuteRequestsChange'
+    ),
     onIncomingCallNotificationsChange: action(
       'onIncomingCallNotificationsChange'
     ),

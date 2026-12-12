@@ -2965,6 +2965,14 @@
     "messageformat": "Relay all calls through the Signal server to avoid revealing your IP address to your contact. Enabling will reduce call quality.",
     "description": "Details describing the always relay calls setting"
   },
+  "icu:ignoreRemoteMuteRequestsDescription": {
+    "messageformat": "Ignore mute requests",
+    "description": "Description of the ignore mute requests setting"
+  },
+  "icu:ignoreRemoteMuteRequestsDetail": {
+    "messageformat": "In group calls, other people can mute your microphone. Turn this on to stay unmuted. You can still mute yourself.",
+    "description": "Details describing the ignore mute requests setting"
+  },
   "icu:permissions": {
     "messageformat": "Permissions",
     "description": "Header for permissions section of settings"

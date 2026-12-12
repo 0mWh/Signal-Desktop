@@ -154,6 +154,7 @@ export type PropsDataType = {
   hasContentProtection: boolean | undefined;
   hasCountMutedConversations: boolean;
   hasHideMenuBar?: boolean;
+  hasIgnoreRemoteMuteRequests?: boolean;
   hasIncomingCallNotifications: boolean;
   hasKeyTransparencyDisabled: boolean;
   hasPinReminders: boolean | undefined;
@@ -344,6 +345,7 @@ type PropsFunctionType = {
   onHasKeyTransparencyDisabledChanged: SelectChangeHandlerType<boolean>;
   onHasStoriesDisabledChanged: SelectChangeHandlerType<boolean>;
   onHideMenuBarChange: CheckboxChangeHandlerType;
+  onIgnoreRemoteMuteRequestsChange: CheckboxChangeHandlerType;
   onIncomingCallNotificationsChange: CheckboxChangeHandlerType;
   onKeepMutedChatsArchivedChange: CheckboxChangeHandlerType;
   onLastSyncTimeChange: (time: number) => unknown;
@@ -487,6 +489,7 @@ export function Preferences({
   hasCountMutedConversations,
   hasFailedStorySends,
   hasHideMenuBar,
+  hasIgnoreRemoteMuteRequests,
   hasIncomingCallNotifications,
   hasKeyTransparencyDisabled,
   hasLinkPreviews,
@@ -547,6 +550,7 @@ export function Preferences({
   onHasKeyTransparencyDisabledChanged,
   onHasStoriesDisabledChanged,
   onHideMenuBarChange,
+  onIgnoreRemoteMuteRequestsChange,
   onIncomingCallNotificationsChange,
   onKeepMutedChatsArchivedChange,
   onLastSyncTimeChange,
@@ -1474,6 +1478,12 @@ export function Preferences({
             label={i18n('icu:alwaysRelayCallsDescription')}
             checked={hasRelayCalls ?? false}
             onCheckedChange={onRelayCallsChange}
+          />
+          <AxoSwitchItem.Root
+            description={i18n('icu:ignoreRemoteMuteRequestsDetail')}
+            label={i18n('icu:ignoreRemoteMuteRequestsDescription')}
+            checked={hasIgnoreRemoteMuteRequests ?? false}
+            onCheckedChange={onIgnoreRemoteMuteRequestsChange}
           />
         </PreferencesList>
       </AxoList.Group>

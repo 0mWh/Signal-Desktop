@@ -286,6 +286,9 @@ function getIncomingCallNotification(): boolean {
 function getAlwaysRelayCalls(): boolean {
   return itemStorage.get('always-relay-calls', false);
 }
+function getIgnoreRemoteMuteRequests(): boolean {
+  return itemStorage.get('ignore-remote-mute-requests', false);
+}
 
 function getPreferredAudioInputDevice(): AudioDevicePref {
   const stored = itemStorage.get('preferred-audio-input-device');
@@ -1944,6 +1947,11 @@ class CallingClass {
       },
       onRemoteMute: (_groupCall: GroupCall, demuxId: number) => {
         log.info('GroupCall#onRemoteMute');
+        if (getIgnoreRemoteMuteRequests()) {
+          log.info('GroupCall#onRemoteMute: ignored, per settings');
+          return;
+        }
+
         this.#reduxInterface?.setMutedBy({ mutedBy: demuxId });
       },
       onObservedRemoteMute: (

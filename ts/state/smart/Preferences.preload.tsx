@@ -865,6 +865,9 @@ export function SmartPreferences(): JSX.Element | null {
     false
   );
 
+  const [hasIgnoreRemoteMuteRequests, onIgnoreRemoteMuteRequestsChange] =
+    createItemsAccess('ignore-remote-mute-requests', false);
+
   const hasSvrPin = useSelector(getHasSvrPin);
   const hasRegistrationLock = useSelector(getHasRegistrationLock);
   const onRegistrationLockChange = (value: boolean) => {
@@ -1085,6 +1088,7 @@ export function SmartPreferences(): JSX.Element | null {
         hasCountMutedConversations={hasCountMutedConversations}
         hasFailedStorySends={hasFailedStorySends}
         hasHideMenuBar={hasHideMenuBar}
+        hasIgnoreRemoteMuteRequests={hasIgnoreRemoteMuteRequests}
         hasIncomingCallNotifications={hasIncomingCallNotifications}
         hasKeyTransparencyDisabled={hasKeyTransparencyDisabled}
         hasLinkPreviews={hasLinkPreviews}
@@ -1152,6 +1156,7 @@ export function SmartPreferences(): JSX.Element | null {
         onPinRemindersChange={onPinRemindersChange}
         onHasStoriesDisabledChanged={onHasStoriesDisabledChanged}
         onHideMenuBarChange={onHideMenuBarChange}
+        onIgnoreRemoteMuteRequestsChange={onIgnoreRemoteMuteRequestsChange}
         onIncomingCallNotificationsChange={onIncomingCallNotificationsChange}
         onKeepMutedChatsArchivedChange={onKeepMutedChatsArchivedChange}
         onLastSyncTimeChange={onLastSyncTimeChange}
